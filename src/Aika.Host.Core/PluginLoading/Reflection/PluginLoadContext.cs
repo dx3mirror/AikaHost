@@ -1,0 +1,29 @@
+﻿using System.Reflection;
+using System.Runtime.Loader;
+
+namespace Aika.Host.Core.PluginLoading.Reflection;
+
+public class PluginLoadContext(string pluginPath) : 
+    AssemblyLoadContext(name: Path.GetFileNameWithoutExtension(pluginPath), isCollectible: true)
+{
+    private readonly AssemblyDependencyResolver _resolver = new(pluginPath);
+
+    protected override Assembly? Load(AssemblyName assemblyName)
+    {
+        var assemblyPath = _resolver.ResolveAssemblyToPath(assemblyName);
+        if (assemblyPath != null)
+        {
+            return LoadFromAssemblyName(assemblyName);
+        }
+
+        return null;
+    }
+
+    protected override IntPtr LoadUnmanagedDll(string unmanagedDllName)
+    {
+        var libraryPath = _resolver.ResolveUnmanagedDllToPath(unmanagedDllName);
+        return libraryPath != null
+            ? LoadUnmanagedDllFromPath(libraryPath)
+            : IntPtr.Zero;
+    }
+}
