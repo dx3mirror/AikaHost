@@ -11,7 +11,7 @@ internal class PluginLoadOrchestrator(
     private readonly ILogger<PluginLoadOrchestrator> _logger = logger;
     private readonly IPluginLoaderFactory _loaderFactory = loaderFactory;
 
-    public async Task<PluginsLoadingResult> LoadPluginsAsync(IReadOnlyList<InternalPluginManifest> manifests, CancellationToken cancellationToken)
+    public async Task<PluginsLoadingResult> LoadPluginsAsync(IReadOnlyCollection<InternalPluginManifest> manifests, CancellationToken cancellationToken)
     {
         var loaded = new List<LoadedPluginInfo>();
         var errors = new List<PluginLoadError>();
@@ -43,7 +43,7 @@ internal class PluginLoadOrchestrator(
                     });
                 }
             }
-        });
+        }).ToArray();
         await Task.WhenAll(loadTasks);
 
         return new PluginsLoadingResult()

@@ -3,7 +3,6 @@ using Aika.Host.Core.Exceptions;
 using Aika.Host.Core.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using System.Collections.Concurrent;
 using System.Diagnostics;
 
 namespace Aika.Host.Core.PluginLoading;
@@ -11,14 +10,14 @@ namespace Aika.Host.Core.PluginLoading;
 public class AikaPluginLoader(IServiceProvider bootstrapServices, IServiceCollection serviceDescriptors)
 {
     private readonly IServiceCollection _serviceDescriptors = serviceDescriptors;
-    private readonly PluginLoadOrchestrator _loadOrchestrator = bootstrapServices.GetRequiredService<PluginLoadOrchestrator>();
     private readonly IPluginDependencyResolver _resolver = bootstrapServices.GetRequiredService<IPluginDependencyResolver>();
     private readonly IPluginLoadFailStrategy _failStrategy = bootstrapServices.GetRequiredService<IPluginLoadFailStrategy>();
     private readonly IManifestDiscovery _manifestDiscovery = bootstrapServices.GetRequiredService<IManifestDiscovery>();
-    private readonly AikaHostOptions _options = bootstrapServices.GetRequiredService<AikaHostOptions>();
-    private readonly ILogger<AikaPluginLoader> _logger = bootstrapServices.GetRequiredService<ILoggerFactory>().CreateLogger<AikaPluginLoader>();
+    private readonly PluginLoadOrchestrator _loadOrchestrator = bootstrapServices.GetRequiredService<PluginLoadOrchestrator>();
     private readonly PluginInstanceCreationOrchestrator _instanceCreator = bootstrapServices.GetRequiredService<PluginInstanceCreationOrchestrator>();
     private readonly PluginInitiationOrchestrator _initiator = bootstrapServices.GetRequiredService<PluginInitiationOrchestrator>();
+    private readonly AikaHostOptions _options = bootstrapServices.GetRequiredService<AikaHostOptions>();
+    private readonly ILogger<AikaPluginLoader> _logger = bootstrapServices.GetRequiredService<ILoggerFactory>().CreateLogger<AikaPluginLoader>();
 
     public async Task LoadAikaPluginsAsync(CancellationToken cancellationToken)
     {
@@ -33,13 +32,14 @@ public class AikaPluginLoader(IServiceProvider bootstrapServices, IServiceCollec
         }
 
         _logger.LogInformation("Discovered {ManifestCount} plugin manifests", manifests.Count);
-        if (_resolver.Resolve(manifests) is false)
+        var resolved = _resolver.Resolve(manifests);
+        if (resolved.Count == 0)
         {
             _logger.LogError("Failed to resolve plugin dependencies. Exiting.");
             throw new PluginLoadFailedException();
         }
 
-        var loadResult = await _loadOrchestrator.LoadPluginsAsync(manifests, cancellationToken);
+        var loadResult = await _loadOrchestrator.LoadPluginsAsync(resolved, cancellationToken);
         if (loadResult.IsFailure)
         {
            await _failStrategy.HandleFailAsync(loadResult, cancellationToken);

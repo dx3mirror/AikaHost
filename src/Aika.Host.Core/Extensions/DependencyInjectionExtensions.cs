@@ -1,6 +1,7 @@
 ﻿using Aika.Host.Core.Abstractions.PluginLoading;
 using Aika.Host.Core.Enums;
 using Aika.Host.Core.Host;
+using Aika.Host.Core.HostedServices;
 using Aika.Host.Core.Models;
 using Aika.Host.Core.PluginLoading;
 using Aika.Host.Core.PluginLoading.PluginLoadFailStrategies;
@@ -21,6 +22,7 @@ public static class DependencyInjectionExtensions
         services.AddPluginLoadingStrategies();
         services.AddPluginDiscovery();
         services.AddPluginInstanceManagement();
+        services.AddPluginLifetimeHost();
 
         using var bootstrapServices = services.BuildServiceProvider();
         var loader = new AikaPluginLoader(bootstrapServices, services);
@@ -71,6 +73,12 @@ public static class DependencyInjectionExtensions
 
             return registry;
         });
+    }
+
+    private static void AddPluginLifetimeHost(this IServiceCollection services)
+    {
+        services.AddHostedService<PluginsHost>();
+        services.AddSingleton<IPluginLifetimeService, PluginLifetimeService>();
     }
 }
 

@@ -36,12 +36,7 @@ public enum PluginState : byte
     Initialized,
 
     /// <summary>
-    /// Plugin startup (StartAsync) is in progress.
-    /// </summary>
-    Starting,
-
-    /// <summary>
-    /// Plugin is running (StartAsync completed successfully).
+    /// Plugin is running (RunAsync executing).
     /// </summary>
     Running,
 

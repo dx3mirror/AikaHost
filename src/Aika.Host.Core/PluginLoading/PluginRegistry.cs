@@ -17,13 +17,13 @@ internal class PluginRegistry : IPluginRegistry
         }
     }
 
-    public IPlugin Get(string pluginId)
+    public LoadedPluginInfo Get(string pluginId)
     {
         int attempts = 0;
         while (attempts < 20)
         {
             if (_loadedPlugins.TryGetValue(pluginId, out var plugin))
-                return plugin.PluginInstance;
+                return plugin;
 
             attempts++;
         }
@@ -31,14 +31,14 @@ internal class PluginRegistry : IPluginRegistry
         throw new InvalidOperationException($"Failed to get plugin by id {pluginId}");
     }
 
-    public IReadOnlyList<IPlugin> GetAll()
+    public IReadOnlyList<LoadedPluginInfo> GetAll()
     {
         var snapshot = _loadedPlugins.ToArray();
-        var plugins = new IPlugin[snapshot.Length];
+        var plugins = new LoadedPluginInfo[snapshot.Length];
 
         foreach (var (i, pluginInfo) in snapshot.Index())
         {
-            plugins[i] = pluginInfo.Value.PluginInstance;
+            plugins[i] = pluginInfo.Value;
         }
 
         return plugins;

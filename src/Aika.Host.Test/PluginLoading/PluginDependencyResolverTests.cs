@@ -32,7 +32,7 @@ public class PluginDependencyResolverTests
         var manifests = Array.Empty<InternalPluginManifest>();
 
         // Act
-        var result = _resolver.Resolve(manifests);
+        var result = _resolver.Validate(manifests);
 
         // Assert
         Assert.That(result, Is.True);
@@ -48,7 +48,7 @@ public class PluginDependencyResolverTests
         };
 
         // Act
-        var result = _resolver.Resolve(manifests);
+        var result = _resolver.Validate(manifests);
 
         // Assert
         Assert.That(result, Is.True);
@@ -68,7 +68,7 @@ public class PluginDependencyResolverTests
         };
 
         // Act
-        var result = _resolver.Resolve(manifests);
+        var result = _resolver.Validate(manifests);
 
         // Assert
         Assert.That(result, Is.True);
@@ -89,7 +89,7 @@ public class PluginDependencyResolverTests
         };
 
         // Act
-        var result = _resolver.Resolve(manifests);
+        var result = _resolver.Validate(manifests);
 
         // Assert
         Assert.That(result, Is.True);
@@ -108,7 +108,7 @@ public class PluginDependencyResolverTests
         };
 
         // Act
-        var result = _resolver.Resolve(manifests);
+        var result = _resolver.Validate(manifests);
 
         // Assert
         Assert.That(result, Is.False);
@@ -129,7 +129,7 @@ public class PluginDependencyResolverTests
         };
 
         // Act
-        var result = _resolver.Resolve(manifests);
+        var result = _resolver.Validate(manifests);
 
         // Assert
         Assert.That(result, Is.False);
@@ -151,7 +151,7 @@ public class PluginDependencyResolverTests
         };
 
         // Act
-        var result = _resolver.Resolve(manifests);
+        var result = _resolver.Validate(manifests);
 
         // Assert
         Assert.That(result, Is.True);
@@ -173,7 +173,7 @@ public class PluginDependencyResolverTests
         };
 
         // Act
-        var result = _resolver.Resolve(manifests);
+        var result = _resolver.Validate(manifests);
 
         // Assert
         Assert.That(result, Is.True);
@@ -190,7 +190,7 @@ public class PluginDependencyResolverTests
         };
 
         // Act
-        var result = _resolver.Resolve(manifests);
+        var result = _resolver.Validate(manifests);
 
         // Assert
         Assert.That(result, Is.True);
@@ -207,7 +207,7 @@ public class PluginDependencyResolverTests
         };
 
         // Act
-        var result = _resolver.Resolve(manifests);
+        var result = _resolver.Validate(manifests);
 
         // Assert
         Assert.That(result, Is.True);
@@ -227,7 +227,7 @@ public class PluginDependencyResolverTests
         };
 
         // Act
-        var result = _resolver.Resolve(manifests);
+        var result = _resolver.Validate(manifests);
 
         // Assert
         Assert.That(result, Is.False);
@@ -252,7 +252,7 @@ public class PluginDependencyResolverTests
         };
 
         // Act
-        var result = _resolver.Resolve(manifests);
+        var result = _resolver.Validate(manifests);
 
         // Assert
         Assert.That(result, Is.True);
@@ -272,7 +272,7 @@ public class PluginDependencyResolverTests
         };
 
         // Act
-        var result = _resolver.Resolve(manifests);
+        var result = _resolver.Validate(manifests);
 
         // Assert
         Assert.That(result, Is.True);
@@ -292,7 +292,7 @@ public class PluginDependencyResolverTests
         };
 
         // Act
-        var result = _resolver.Resolve(manifests);
+        var result = _resolver.Validate(manifests);
 
         // Assert
         Assert.That(result, Is.True);
@@ -312,7 +312,7 @@ public class PluginDependencyResolverTests
         };
 
         // Act
-        var result = _resolver.Resolve(manifests);
+        var result = _resolver.Validate(manifests);
 
         // Assert
         Assert.That(result, Is.False);
@@ -336,7 +336,7 @@ public class PluginDependencyResolverTests
         };
 
         // Act
-        var result = _resolver.Resolve(manifests);
+        var result = _resolver.Validate(manifests);
 
         // Assert
         Assert.That(result, Is.True);

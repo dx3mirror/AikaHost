@@ -6,6 +6,7 @@ var configuration = builder.Configuration;
 
 configuration.AddJsonFile("aika-config.json");
 
+services.AddLogging(configuration);
 await services.LoadPluginsAsync(configuration);
 
 var app = builder.Build();

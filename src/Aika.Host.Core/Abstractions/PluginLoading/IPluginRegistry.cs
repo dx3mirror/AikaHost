@@ -1,7 +1,9 @@
-﻿namespace Aika.Host.Core.Abstractions.PluginLoading;
+﻿using Aika.Host.Core.Models;
+
+namespace Aika.Host.Core.Abstractions.PluginLoading;
 
 internal interface IPluginRegistry
 {
-    IReadOnlyList<IPlugin> GetAll();
-    IPlugin Get(string pluginId);
+    IReadOnlyList<LoadedPluginInfo> GetAll();
+    LoadedPluginInfo Get(string pluginId);
 }

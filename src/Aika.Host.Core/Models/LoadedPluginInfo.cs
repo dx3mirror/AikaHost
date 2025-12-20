@@ -156,4 +156,7 @@ internal sealed class LoadedPluginInfo
             null
         );
     }
+
+    public override string ToString()
+        => Manifest.FullId;
 }

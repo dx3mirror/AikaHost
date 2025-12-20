@@ -17,6 +17,16 @@ internal interface IPluginDependencyResolver
     /// <c>true</c> if all dependencies are resolved successfully; 
     /// otherwise, <c>false</c> if dependencies are missing.
     /// </returns>
-    bool Resolve(IReadOnlyList<InternalPluginManifest> manifests);
+    bool Validate(IReadOnlyList<InternalPluginManifest> manifests);
+
+    /// <summary>
+    /// Analyzes plugin manifests to resolve dependencies and establish.
+    /// Returning all valid plugin manifests.
+    /// </summary>
+    /// <param name="manifests">Collection of plugin manifests to analyze for dependency resolution.</param>
+    /// <returns>
+    /// Collection of valid plugins
+    /// </returns>
+    public IReadOnlyCollection<InternalPluginManifest> Resolve(IReadOnlyList<InternalPluginManifest> manifests);
 }
 

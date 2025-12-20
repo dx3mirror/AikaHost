@@ -1,4 +1,5 @@
-﻿using Aika.Host.Core.Models;
+﻿using Aika.Host.Core.Enums;
+using Aika.Host.Core.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using System.Collections.Concurrent;
@@ -11,21 +12,25 @@ internal class PluginInitiationOrchestrator(ILogger<PluginInitiationOrchestrator
 
     public async Task<PluginsLoadingResult> InitAllPluginsAsync(PluginsLoadingResult loadedResult, IServiceCollection services, CancellationToken cancellationToken)
     {
-
         _logger.LogInformation("Start plugin initialization process..");
+
         var semaphore = new SemaphoreSlim(Environment.ProcessorCount);
         var serviceCollections = new ConcurrentBag<IServiceCollection>();
         var initTasks = loadedResult.SuccessfullLoaded.Select(async pluginInfo =>
         {
-            await semaphore.WaitAsync(cancellationToken);
             try
             {
+                await semaphore.WaitAsync(cancellationToken);
+                pluginInfo.PluginState = PluginState.Initializing;
+                
                 var serviceCollection = new ServiceCollection();
                 await pluginInfo.PluginInstance.InitAsync(
                     serviceCollection,
                     pluginInfo.PluginAssembly,
                     cancellationToken
                 );
+
+                pluginInfo.PluginState = PluginState.Initialized;
                 serviceCollections.Add(serviceCollection);
             }
             finally
