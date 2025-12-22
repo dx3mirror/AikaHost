@@ -1,4 +1,5 @@
 ﻿using Aika.Host.Core.Models;
+using Aika.Host.Core.Models.PluginLoading;
 using Aika.Host.Core.PluginLoading;
 using Microsoft.Extensions.Logging;
 using Moq;

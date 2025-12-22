@@ -1,4 +1,4 @@
-﻿namespace Aika.Host.Core.Models;
+﻿namespace Aika.Host.Core.Models.PluginLoading;
 
 internal sealed class PluginRuntime
 {

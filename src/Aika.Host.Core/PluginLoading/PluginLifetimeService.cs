@@ -1,6 +1,6 @@
 ﻿using Aika.Host.Core.Abstractions.PluginLoading;
 using Aika.Host.Core.Enums;
-using Aika.Host.Core.Models;
+using Aika.Host.Core.Models.PluginLoading;
 using Microsoft.Extensions.Logging;
 using System.Collections.Concurrent;
 

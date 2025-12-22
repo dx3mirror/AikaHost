@@ -10,14 +10,24 @@ public class PluginLoadContext(string pluginPath) :
 
     protected override Assembly? Load(AssemblyName assemblyName)
     {
+        if (IsFriendlyAssembly(assemblyName))
+        {
+            return null;
+        }
+
         var assemblyPath = _resolver.ResolveAssemblyToPath(assemblyName);
         if (assemblyPath != null)
         {
-            return LoadFromAssemblyName(assemblyName);
+            return LoadFromAssemblyPath(assemblyPath);
         }
 
         return null;
     }
+
+    private bool IsFriendlyAssembly(AssemblyName assemblyName)
+        => assemblyName.Name?.StartsWith("Aika") 
+        ?? false;
+    
 
     protected override IntPtr LoadUnmanagedDll(string unmanagedDllName)
     {

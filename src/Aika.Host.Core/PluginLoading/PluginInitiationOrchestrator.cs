@@ -1,16 +1,20 @@
 ﻿using Aika.Host.Core.Enums;
-using Aika.Host.Core.Models;
+using Aika.Host.Core.Models.PluginLoading;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using System.Collections.Concurrent;
 
 namespace Aika.Host.Core.PluginLoading;
 
-internal class PluginInitiationOrchestrator(ILogger<PluginInitiationOrchestrator> logger)
+internal class PluginInitiationOrchestrator(ILogger<PluginInitiationOrchestrator> logger, IHandlerRegistrator handlerRegistrator)
 {
+    private readonly IHandlerRegistrator _handlerRegistrator = handlerRegistrator;
     private readonly ILogger<PluginInitiationOrchestrator> _logger = logger;
 
-    public async Task<PluginsLoadingResult> InitAllPluginsAsync(PluginsLoadingResult loadedResult, IServiceCollection services, CancellationToken cancellationToken)
+    public async Task<PluginsLoadingResult> InitAllPluginsAsync(
+        PluginsLoadingResult loadedResult,
+        IServiceCollection services,
+        CancellationToken cancellationToken)
     {
         _logger.LogInformation("Start plugin initialization process..");
 
@@ -22,10 +26,11 @@ internal class PluginInitiationOrchestrator(ILogger<PluginInitiationOrchestrator
             {
                 await semaphore.WaitAsync(cancellationToken);
                 pluginInfo.PluginState = PluginState.Initializing;
-                
+
                 var serviceCollection = new ServiceCollection();
                 await pluginInfo.PluginInstance.InitAsync(
                     serviceCollection,
+                    _handlerRegistrator,
                     pluginInfo.PluginAssembly,
                     cancellationToken
                 );

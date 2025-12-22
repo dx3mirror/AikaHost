@@ -2,7 +2,7 @@
 using Aika.Host.Core.Abstractions.PluginLoading;
 using Aika.Host.Core.Constants;
 using Aika.Host.Core.Enums;
-using Aika.Host.Core.Models;
+using Aika.Host.Core.Models.PluginLoading;
 using Aika.Host.Core.PluginLoading.Reflection;
 using Microsoft.Extensions.Logging;
 using System.Reflection;
@@ -29,25 +29,32 @@ internal class InProcessPluginLoader(ILogger<InProcessPluginLoader> logger) : IP
         return Task.FromResult(result);
     }
 
-    private static string GetPahtToDll(InternalPluginManifest manifest)
+    private string GetPahtToDll(InternalPluginManifest manifest)
     {
-        if (manifest.PluginDllName is not null)
+        if (manifest.PluginDllName is not null 
+            && TryGetPathByDllName(manifest, out var path))
         {
-            return GetPathByDllName(manifest);
+            return path;
         }
 
         return GetPathByAssemlyScaning(manifest);
     }
 
-    private static string GetPathByDllName(InternalPluginManifest manifest)
+    private bool TryGetPathByDllName(InternalPluginManifest manifest, out string path)
     {
         var dllName = Directory
             .GetFiles(manifest.PathToPluginFolder, manifest.PluginDllName!, SearchOption.AllDirectories)
             .FirstOrDefault();
 
-        return dllName is not null
-            ? Path.GetFullPath(dllName)
-            : throw new InvalidOperationException($"Failed to find plugin DLL in directory '{manifest.PathToPluginFolder}'. Specify the DLL name in the manifest or use the assembly '{nameof(PluginAssemblyAttribute)}' attribute.");
+        if (dllName is null)
+        {
+            path = string.Empty;
+            _logger.LogWarning("Failed to find DLL '{name}' in plugin directory '{dir}'. Ensure 'plugin.json' manifest contains valid DLL name. Using assembly scanning...", manifest.PluginDllName, manifest.PathToPluginFolder);
+            return false;
+        }
+
+        path = Path.GetFullPath(dllName);
+        return true;
     }
 
     private static string GetPathByAssemlyScaning(InternalPluginManifest manifest)

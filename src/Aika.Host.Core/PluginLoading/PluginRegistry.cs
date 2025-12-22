@@ -1,6 +1,6 @@
 ﻿using Aika.Host.Core.Abstractions.PluginLoading;
 using Aika.Host.Core.Extensions;
-using Aika.Host.Core.Models;
+using Aika.Host.Core.Models.PluginLoading;
 using System.Collections.Concurrent;
 
 namespace Aika.Host.Core.PluginLoading;

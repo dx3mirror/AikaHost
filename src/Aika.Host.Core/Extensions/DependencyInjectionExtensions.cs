@@ -1,7 +1,9 @@
-﻿using Aika.Host.Core.Abstractions.PluginLoading;
+﻿using Aika.Host.Core.Abstractions.MessageBus;
+using Aika.Host.Core.Abstractions.PluginLoading;
 using Aika.Host.Core.Enums;
 using Aika.Host.Core.Host;
 using Aika.Host.Core.HostedServices;
+using Aika.Host.Core.Messaging;
 using Aika.Host.Core.Models;
 using Aika.Host.Core.PluginLoading;
 using Aika.Host.Core.PluginLoading.PluginLoadFailStrategies;
@@ -23,6 +25,7 @@ public static class DependencyInjectionExtensions
         services.AddPluginDiscovery();
         services.AddPluginInstanceManagement();
         services.AddPluginLifetimeHost();
+        services.AddMessageBus();
 
         using var bootstrapServices = services.BuildServiceProvider();
         var loader = new AikaPluginLoader(bootstrapServices, services);
@@ -79,6 +82,16 @@ public static class DependencyInjectionExtensions
     {
         services.AddHostedService<PluginsHost>();
         services.AddSingleton<IPluginLifetimeService, PluginLifetimeService>();
+    }
+
+    private static void AddMessageBus(this IServiceCollection services)
+    {
+        services.AddHostedService<MessageBusHost>();
+        services.AddSingleton<MessageBus>();
+        services.AddSingleton<IMessageBus>(sp => sp.GetRequiredService<MessageBus>());
+        services.AddSingleton<MessageRouter>();
+        services.AddSingleton<IMessageRouter>(sp => sp.GetRequiredService<MessageRouter>());
+        services.AddSingleton<IHandlerRegistrator>(sp => sp.GetRequiredService<MessageRouter>());
     }
 }
 

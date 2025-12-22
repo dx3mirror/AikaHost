@@ -1,5 +1,5 @@
 ﻿using Aika.Host.Core.Enums;
-using Aika.Host.Core.Models;
+using Aika.Host.Core.Models.PluginLoading;
 
 namespace Aika.Host.Core.Abstractions.PluginLoading;
 

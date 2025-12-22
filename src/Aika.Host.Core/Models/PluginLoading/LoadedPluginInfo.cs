@@ -3,7 +3,7 @@ using Aika.Host.Core.PluginLoading.Reflection;
 using System.Diagnostics;
 using System.Reflection;
 
-namespace Aika.Host.Core.Models;
+namespace Aika.Host.Core.Models.PluginLoading;
 
 internal sealed class LoadedPluginInfo
 {

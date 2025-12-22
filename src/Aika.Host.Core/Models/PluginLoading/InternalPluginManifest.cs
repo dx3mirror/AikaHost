@@ -1,6 +1,6 @@
 ﻿using Aika.Host.Core.Enums;
 
-namespace Aika.Host.Core.Models;
+namespace Aika.Host.Core.Models.PluginLoading;
 
 internal sealed class InternalPluginManifest : PluginManifest
 {

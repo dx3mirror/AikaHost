@@ -11,4 +11,5 @@ internal class AikaHostOptions
     [JsonConverter(typeof(NuGetVersionJsonConverter))]
     public NuGetVersion CurrentHostVersion { get; set; } = NuGetVersion.Parse("1.0.0");
     public string PluginFolder { get; set; } = "plugins";
+    public int MessageBufferSize { get; set; } = 100_000;
 }
