@@ -4,7 +4,7 @@ using System.Runtime.Loader;
 namespace Aika.Host.Core.PluginLoading.Reflection;
 
 public class PluginLoadContext(string pluginPath) : 
-    AssemblyLoadContext(name: Path.GetFileNameWithoutExtension(pluginPath), isCollectible: true)
+    AssemblyLoadContext(name: Path.GetFileNameWithoutExtension(pluginPath))
 {
     private readonly AssemblyDependencyResolver _resolver = new(pluginPath);
 
@@ -24,9 +24,8 @@ public class PluginLoadContext(string pluginPath) :
         return null;
     }
 
-    private bool IsFriendlyAssembly(AssemblyName assemblyName)
-        => assemblyName.Name?.StartsWith("Aika") 
-        ?? false;
+    private static bool IsFriendlyAssembly(AssemblyName assemblyName)
+        => assemblyName.Name == "Aika";
     
 
     protected override IntPtr LoadUnmanagedDll(string unmanagedDllName)

@@ -1,5 +1,4 @@
 <solution>
-  <Project Path="../../Aika/src/Aika/Aika.csproj" />
   <Project Path="Aika.Host.Core/Aika.Host.Core.csproj" Id="f3fc4020-f1d4-46a1-bbe2-dfc023d79fc6" />
   <Project Path="Aika.Host.Test/Aika.Host.Test.csproj" Id="622525d8-5a8d-4b11-b363-615e2830c7fa" />
   <Project Path="Aika.Host/Aika.Host.csproj" />

@@ -11,7 +11,7 @@ internal class MessageBusHost :
 {
     private readonly MessageBus _messageBus;
     private readonly IMessageRouter _router;
-    private readonly IBusPipline _pipline;
+    private readonly IBusPipline _pipeline;
     private readonly ILogger<MessageBusHost> _logger;
     private readonly int _maxDegreeOfParallelism;
 
@@ -25,7 +25,7 @@ internal class MessageBusHost :
         _messageBus = messageBus;
         _router = router;
         _logger = logger;
-        _pipline = pipline;
+        _pipeline = pipline;
         _maxDegreeOfParallelism = options.MessageWorkersCount;
     }
 
@@ -33,7 +33,7 @@ internal class MessageBusHost :
     {
         try
         {
-            _logger.LogInformation("Run {n} message workers", _maxDegreeOfParallelism);
+            _logger.LogInformation("Run {N} message workers", _maxDegreeOfParallelism);
 
             var tasks = Enumerable
                 .Range(0, _maxDegreeOfParallelism)
@@ -51,10 +51,10 @@ internal class MessageBusHost :
     {
         await foreach (var envelope in _messageBus.Messages.ReadAllAsync(cancellationToken))
         {
-            var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, envelope.CancellationToken);
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, envelope.CancellationToken);
             try
             {
-                await _pipline.ExecuteAsync(
+                await _pipeline.ExecuteAsync(
                     envelope: envelope,
                     end: (env, ct, _) => _router.RouteAsync(env, ct),
                     cancellationToken: cts.Token
@@ -62,7 +62,7 @@ internal class MessageBusHost :
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "Some exceptin was throwing while routing message {msg}", envelope.MessageType);
+                _logger.LogWarning(ex, "Some exceptin was throwing while routing message {Message}", envelope.MessageType);
             }
         }
     }

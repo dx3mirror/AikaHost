@@ -11,7 +11,7 @@ internal class PluginLifetimeService(IPluginRegistry registry, IServiceProvider 
     private readonly IPluginRegistry _registry = registry;
     private readonly IServiceProvider _services = services;
     private readonly ILogger<PluginLifetimeService> _logger = logger;
-    private readonly ConcurrentDictionary<string, (LoadedPluginInfo plugin, Task task, CancellationTokenSource cts)> _runningPlugins = [];
+    private readonly ConcurrentDictionary<string, (LoadedPluginInfo Plugin, Task Task, CancellationTokenSource CancellationToken)> _runningPlugins = [];
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
@@ -55,15 +55,15 @@ internal class PluginLifetimeService(IPluginRegistry registry, IServiceProvider 
             cts.Cancel();
         }
 
-        var tasks = snapshot.Select(p => p.task).ToArray();
-        var completedTask = await Task.WhenAny(
+        var tasks = snapshot.Select(p => p.Task).ToArray();
+        await Task.WhenAny(
             Task.WhenAll(tasks),
             Task.Delay(Timeout.Infinite, cancellationToken)
         );
 
         var stopTasks = snapshot.Select(async p =>
         {
-            var plugin = p.plugin;
+            var plugin = p.Plugin;
             try
             {
                 plugin.PluginState = PluginState.Stopping;
