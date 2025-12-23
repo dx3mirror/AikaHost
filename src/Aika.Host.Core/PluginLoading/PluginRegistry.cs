@@ -19,16 +19,14 @@ internal class PluginRegistry : IPluginRegistry
 
     public LoadedPluginInfo Get(string pluginId)
     {
-        int attempts = 0;
-        while (attempts < 20)
-        {
-            if (_loadedPlugins.TryGetValue(pluginId, out var plugin))
-                return plugin;
+        ArgumentException.ThrowIfNullOrEmpty(pluginId);
 
-            attempts++;
+        if (_loadedPlugins.TryGetValue(pluginId, out var plugin))
+        {
+            return plugin;
         }
 
-        throw new InvalidOperationException($"Failed to get plugin by id {pluginId}");
+        throw new InvalidOperationException($"Failed to get plugin by id '{pluginId}'");
     }
 
     public IReadOnlyList<LoadedPluginInfo> GetAll()

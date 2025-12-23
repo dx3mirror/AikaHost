@@ -1,6 +1,7 @@
 ﻿using Aika.Host.Core.Abstractions.PluginLoading;
 using Aika.Host.Core.Models.PluginLoading;
 using Microsoft.Extensions.Logging;
+using System.Collections.Concurrent;
 
 namespace Aika.Host.Core.PluginLoading;
 
@@ -13,43 +14,63 @@ internal class PluginLoadOrchestrator(
 
     public async Task<PluginsLoadingResult> LoadPluginsAsync(IReadOnlyCollection<InternalPluginManifest> manifests, CancellationToken cancellationToken)
     {
-        var loaded = new List<LoadedPluginInfo>();
-        var errors = new List<PluginLoadError>();
+        ArgumentNullException.ThrowIfNull(manifests);
+        cancellationToken.ThrowIfCancellationRequested();
 
-        var loadTasks = manifests.Select(async manifest =>
+        if (manifests.Count == 0)
         {
-            try
+            return new PluginsLoadingResult
             {
-                var loader = _loaderFactory.GetLoader(manifest);
-                var loadingResult = await loader.LoadAsync(manifest, cancellationToken);
+                Errors = [],
+                SuccessfullLoaded = []
+            };
+        }
 
-                lock (loaded)
-                {
-                    loaded.Add(loadingResult);
-                }
+        var loaded = new ConcurrentBag<LoadedPluginInfo>();
+        var errors = new ConcurrentBag<PluginLoadError>();
 
-                _logger.LogInformation("Plugin {Plugin} loaded successfully", manifest.FullId);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Failed to load plugin {PluginId}", manifest.FullId);
-                
-                lock (errors)
-                {
-                    errors.Add(new PluginLoadError
-                    {
-                        Exception = ex,
-                        Manifest = manifest
-                    });
-                }
-            }
-        }).ToArray();
-        await Task.WhenAll(loadTasks);
+        var tasks = manifests.Select(manifest => LoadSinglePluginAsync(manifest, loaded, errors, cancellationToken)).ToArray();
+        await Task.WhenAll(tasks).ConfigureAwait(false);
 
-        return new PluginsLoadingResult()
+        return new PluginsLoadingResult
         {
-            Errors = errors,
-            SuccessfullLoaded = loaded
+            Errors = [.. errors],
+            SuccessfullLoaded = [.. loaded]
         };
+    }
+
+    private async Task LoadSinglePluginAsync(
+        InternalPluginManifest manifest,
+        ConcurrentBag<LoadedPluginInfo> loaded,
+        ConcurrentBag<PluginLoadError> errors,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(manifest);
+
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var loader = _loaderFactory.GetLoader(manifest);
+            var loadedPlugin = await loader.LoadAsync(manifest, cancellationToken).ConfigureAwait(false);
+
+            loaded.Add(loadedPlugin);
+            _logger.LogInformation("Plugin {PluginId} loaded successfully", manifest.FullId);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Cancellation is a control-flow signal: propagate to stop the whole loading stage.
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to load plugin {PluginId}", manifest.FullId);
+
+            errors.Add(new PluginLoadError
+            {
+                Exception = ex,
+                Manifest = manifest
+            });
+        }
     }
 }

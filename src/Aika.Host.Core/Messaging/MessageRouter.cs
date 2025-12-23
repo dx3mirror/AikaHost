@@ -9,9 +9,8 @@ using System.Reflection;
 namespace Aika.Host.Core.Messaging;
 
 /// <inheritdoc/>
-internal class MessageRouter(IServiceProvider serviceProvider, ILogger<MessageRouter> logger) :
-    IMessageRouter,
-    IHandlerRegistrator
+internal class MessageRouter(IServiceProvider serviceProvider, MessageHandlerRegistry registry, ILogger<MessageRouter> logger) :
+    IMessageRouter
 {
     private static readonly MethodInfo BuildCommandHandlerMethod = typeof(MessageRouter)
         .GetMethod(nameof(BuildCommandHandler), BindingFlags.NonPublic | BindingFlags.Static)!;
@@ -19,66 +18,11 @@ internal class MessageRouter(IServiceProvider serviceProvider, ILogger<MessageRo
     private static readonly MethodInfo BuildEventHandlerMethod = typeof(MessageRouter)
         .GetMethod(nameof(BuildEventHandlers), BindingFlags.NonPublic | BindingFlags.Static)!;
     
-    private static readonly ConcurrentDictionary<string, (Type CommandType, Type ResponseType)> CommandHandlerRegistrations = [];
-    private static readonly ConcurrentDictionary<string, ConcurrentBag<(Type EventType, Type HandlerType)>> EventHandlerRegistrations = [];
-
     private readonly ConcurrentDictionary<string, CommandHandleDelegate> _commandHandlers = [];
     private readonly ConcurrentDictionary<string, EventHandlerDelegate[]> _eventHandlers = [];
     private readonly IServiceProvider _serviceProvider = serviceProvider;
+    private readonly MessageHandlerRegistry _registry = registry;
     private readonly ILogger<MessageRouter> _logger = logger;
-
-    public IHandlerRegistrator RegisterCommandHandler<TCommand, TResponse>() 
-        where TCommand : ICommand<TResponse>, new()
-        => RegisterCommandHandler(typeof(TCommand), typeof(TResponse));
-
-    /// <inheritdoc/>
-    public IHandlerRegistrator RegisterCommandHandler(Type commandType, Type responseType)
-    {
-        var commandTypeProperty = commandType.GetProperty(nameof(ICommand<>.CommandType))
-            ?? throw new InvalidOperationException($"Type '{commandType.Name}' must have static CommandType property");
-
-        var command = Activator.CreateInstance(commandType)
-            ?? throw new InvalidOperationException($"Failed to create instance type {commandType.Name}");
-
-        var commandTypeKey = commandTypeProperty.GetValue(command) as string
-            ?? throw new InvalidOperationException("CommandType cannot be null");
-
-        CommandHandlerRegistrations.AddOrUpdate(
-            commandTypeKey,
-            _ => (commandType, responseType),
-            (key, _) => throw new InvalidOperationException($"Command handler for {key} already exists")
-        );
-
-        return this;
-    }
-
-    /// <inheritdoc/>
-    public IHandlerRegistrator RegisterEventHandler<TEvent, THandler>()
-        where TEvent : IEvent, new()
-        => RegisterEventHandler(typeof(TEvent), typeof(THandler));
-
-    /// <inheritdoc/>
-    public IHandlerRegistrator RegisterEventHandler(Type eventType, Type handlerType)
-    {
-        //var handlerType = typeof(IEventHandler<>)
-        //    .MakeGenericType(eventType);
-
-        var eventTypeProperty = typeof(IEvent)
-            .GetProperty(nameof(IEvent.EventType))
-            ?? throw new InvalidOperationException($"Type '{eventType.Name}' must have static CommandType property");
-
-        var @event = Activator.CreateInstance(eventType)
-            ?? throw new InvalidOperationException($"Failed to create {handlerType.Name} instance");
-
-        var eventKey = eventTypeProperty.GetValue(@event) as string
-            ?? throw new InvalidOperationException("EventType cannot be null");
-
-        var bag = EventHandlerRegistrations.GetOrAdd(eventKey, []);
-
-        bag.Add((eventType, handlerType));
-
-        return this;
-    }
 
     /// <inheritdoc/>
     public Task RouteAsync(MessageEnvelope envelope, CancellationToken cancellationToken)
@@ -97,13 +41,13 @@ internal class MessageRouter(IServiceProvider serviceProvider, ILogger<MessageRo
             envelope.MessageType,
             key =>
             {
-                if (EventHandlerRegistrations.TryGetValue(key, out var handlers) is false)
+                if (!_registry.TryGetEventHandlers(key, out var handlers))
                 {
                     _logger.LogError("No registered event handlers found for {key}", key);
-                    throw new InvalidOperationException($"No registered command handlers found for {key}");
+                    throw new InvalidOperationException($"No registered event handlers found for {key}");
                 }
 
-                var result = new EventHandlerDelegate[handlers.Count];
+                var result = new EventHandlerDelegate[handlers.Length];
                 foreach (var (i, handler) in handlers.Index())
                 {
                     var factory = (Func<IServiceProvider, object, CancellationToken, Task>)BuildEventHandlerMethod
@@ -135,16 +79,16 @@ internal class MessageRouter(IServiceProvider serviceProvider, ILogger<MessageRo
     private static Func<IServiceProvider, object, CancellationToken, Task> BuildEventHandlers<TEvent>(Type handlerType)
         where TEvent : IEvent
     {
-        var mehthod = typeof(IEventHandler<TEvent>)
+        var method = typeof(IEventHandler<TEvent>)
             .GetMethod(nameof(IEventHandler<>.HandleAsync))
             ?? throw new InvalidOperationException("Failed to get HandleAsync method");
 
-        var typed = mehthod.CreateDelegate<Func<IEventHandler<TEvent>, TEvent, CancellationToken, Task>>();
+        var typed = method.CreateDelegate<Func<IEventHandler<TEvent>, TEvent, CancellationToken, Task>>();
 
         return async (rootProvider, rawEvent, cancellationToken) =>
         {
             await using var scope = rootProvider.CreateAsyncScope();
-            var handler = rootProvider.GetRequiredService(handlerType) as IEventHandler<TEvent>
+            var handler = scope.ServiceProvider.GetRequiredService(handlerType) as IEventHandler<TEvent>
                 ?? throw new InvalidOperationException($"Failed to cast {handlerType.Name} to {typeof(IEventHandler<TEvent>).Name}");
 
             await typed(handler, (TEvent)rawEvent, cancellationToken);
@@ -157,14 +101,14 @@ internal class MessageRouter(IServiceProvider serviceProvider, ILogger<MessageRo
             envelope.MessageType,
             key =>
             {
-                if (CommandHandlerRegistrations.TryGetValue(key, out var registered) is false)
+                if (!_registry.TryGetCommandHandler(key, out var commandType, out var responseType))
                 {
                     _logger.LogError("No registered command handler found for {key}", key);
                     throw new InvalidOperationException($"No registered command handlers found for {key}");
                 }
 
                 var method = BuildCommandHandlerMethod
-                    .MakeGenericMethod(registered.CommandType, registered.ResponseType);
+                    .MakeGenericMethod(commandType, responseType);
 
                 var factory = (Func<IServiceProvider, object, CancellationToken, Task<object>>)
                     (method.Invoke(null, []) ?? throw new InvalidOperationException("Failed to get factory method for handler."));

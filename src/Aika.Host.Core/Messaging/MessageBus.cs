@@ -25,15 +25,15 @@ internal class MessageBus : IMessageBus
 
     public Task PublishAsync<TEvent>(TEvent @event, CancellationToken cancellationToken) where TEvent : IEvent
     {
-        var envelop = MessageEnvelope.Event(@event, cancellationToken);
-        return _messages.Writer.WriteAsync(envelop, cancellationToken).AsTask();
+        var envelope = MessageEnvelope.Event(@event, cancellationToken);
+        return _messages.Writer.WriteAsync(envelope, cancellationToken).AsTask();
     }
 
     public Task<TResponse> SendAsync<TCommand, TResponse>(TCommand command, CancellationToken cancellationToken) where TCommand : ICommand<TResponse>
     {
-        var envelop = MessageEnvelope.Command<TCommand, TResponse>(command, cancellationToken);
-        _messages.Writer.TryWrite(envelop);
+        var envelope = MessageEnvelope.Command<TCommand, TResponse>(command, cancellationToken);
+        _messages.Writer.TryWrite(envelope);
 
-        return envelop.GetTypedTask<TResponse>()!;
+        return envelope.GetTypedTask<TResponse>()!;
     }
 }

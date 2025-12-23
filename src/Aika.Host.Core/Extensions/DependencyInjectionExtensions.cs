@@ -6,9 +6,12 @@ using Aika.Host.Core.HostedServices;
 using Aika.Host.Core.Messaging;
 using Aika.Host.Core.Models;
 using Aika.Host.Core.PluginLoading;
+using Aika.Host.Core.PluginLoading.Pipeline;
+using Aika.Host.Core.PluginLoading.Pipeline.Middlewares;
 using Aika.Host.Core.PluginLoading.PluginLoadFailStrategies;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using NuGet.Versioning;
 using System.ComponentModel;
 
@@ -29,19 +32,45 @@ public static class DependencyInjectionExtensions
 
     public async static Task<IServiceCollection> AddAikaPluginsAsync(this IServiceCollection services, IConfiguration configuration, CancellationToken cancellationToken)
     {
-        services.AddHostOptions(configuration);
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(configuration);
 
-        services.AddPluginLoadingCore();
-        services.AddPluginLoadingStrategies();
-        services.AddPluginDiscovery();
-        services.AddPluginInstanceManagement();
+        var hostOptions = services.AddHostOptions(configuration);
+
+        // IMPORTANT: plugin initialization registers message handlers before the host ServiceProvider is built.
+        // We keep handler registrations in a shared registry instance, so both bootstrap pipeline and runtime router
+        // observe the same handler set.
+        var handlerRegistry = new MessageHandlerRegistry();
+        services.TryAddSingleton(handlerRegistry);
+        services.TryAddSingleton<IHandlerRegistrator>(handlerRegistry);
+
+        // Runtime services (used after app.Build())
         services.AddPluginLifetimeHost();
         services.AddMessageBus();
 
-        using var bootstrapServices = services.BuildServiceProvider();
-        var loader = new AikaPluginLoader(bootstrapServices, services);
-        await loader.LoadAikaPluginsAsync(cancellationToken);
+        // Bootstrap container: a dedicated provider used only to execute plugin-loading pipeline.
+        // This avoids building a ServiceProvider from the main IServiceCollection (anti-pattern).
+        var bootstrap = new ServiceCollection();
+        bootstrap.AddLogging();
+        bootstrap.AddSingleton(hostOptions);
+        bootstrap.AddSingleton(handlerRegistry);
+        bootstrap.AddSingleton<IHandlerRegistrator>(handlerRegistry);
 
+        bootstrap.AddPluginLoadingCore();
+        bootstrap.AddPluginLoadingStrategies();
+        bootstrap.AddPluginDiscovery();
+        bootstrap.AddPluginInstanceManagement();
+
+        using var bootstrapProvider = bootstrap.BuildServiceProvider(new ServiceProviderOptions
+        {
+            ValidateScopes = true,
+            ValidateOnBuild = true
+        });
+
+        var pipeline = bootstrapProvider.GetRequiredService<PluginLoadingPipeline>();
+        var context = new PluginLoadingContext(bootstrapProvider, services, hostOptions, cancellationToken);
+
+        await pipeline.ExecuteAsync(context).ConfigureAwait(false);
         return services;
     }
 
@@ -65,11 +94,43 @@ public static class DependencyInjectionExtensions
         services.AddTransient<PluginLoadOrchestrator>();
         services.AddTransient<PluginInstanceCreationOrchestrator>();
         services.AddTransient<PluginInitiationOrchestrator>();
+
+        services.AddPluginLoadingPipeline();
+    }
+
+    private static void AddPluginLoadingPipeline(this IServiceCollection services)
+    {
+        // Observers
+        services.AddSingleton<IPluginLoadingObserver, LoggingPluginLoadingObserver>();
+
+        // Pipeline runner
+        services.AddTransient<PluginLoadingPipeline>();
+
+        // Middleware order is registration order (IMPORTANT!)
+        // This is the definitive plugin-loading pipeline order.
+        services.AddTransient<IPluginLoadingMiddleware, PluginFolderValidationMiddleware>();
+        services.AddTransient<IPluginLoadingMiddleware, SharedContractsSetupMiddleware>();
+        services.AddTransient<IPluginLoadingMiddleware, ManifestDiscoveryMiddleware>();
+        services.AddTransient<IPluginLoadingMiddleware, DependencyResolutionMiddleware>();
+        services.AddTransient<IPluginLoadingMiddleware, LoadPluginsMiddleware>();
+        services.AddTransient<IPluginLoadingMiddleware, FailStrategyMiddleware>();
+        services.AddTransient<IPluginLoadingMiddleware, CreateInstancesMiddleware>();
+        services.AddTransient<IPluginLoadingMiddleware, InitPluginsMiddleware>();
+        services.AddTransient<IPluginLoadingMiddleware, RegisterPluginRegistryMiddleware>();
     }
 
     private static void AddPluginLoadingStrategies(this IServiceCollection services)
     {
-        services.AddSingleton<IPluginLoadFailStrategy, ThrowExceptionWhenLoadFailStrategy>();
+        services.AddSingleton<IPluginLoadFailStrategy>(sp =>
+        {
+            var options = sp.GetRequiredService<AikaHostOptions>();
+            if (options.FailFastOnPluginLoadErrors)
+            {
+                return new ThrowExceptionWhenLoadFailStrategy();
+            }
+
+            return ActivatorUtilities.CreateInstance<LogAndContinueWhenLoadFailStrategy>(sp);
+        });
     }
 
     private static void AddPluginDiscovery(this IServiceCollection services)
@@ -100,9 +161,14 @@ public static class DependencyInjectionExtensions
         services.AddHostedService<MessageBusHost>();
         services.AddSingleton<MessageBus>();
         services.AddSingleton<IMessageBus>(sp => sp.GetRequiredService<MessageBus>());
+
+        // Handler registry is the single source of truth for all handler registrations.
+        // Plugins add registrations during InitAsync, router consumes them at runtime.
+        services.TryAddSingleton<MessageHandlerRegistry>();
+        services.TryAddSingleton<IHandlerRegistrator>(sp => sp.GetRequiredService<MessageHandlerRegistry>());
+
         services.AddSingleton<MessageRouter>();
         services.AddSingleton<IMessageRouter>(sp => sp.GetRequiredService<MessageRouter>());
-        services.AddSingleton<IHandlerRegistrator>(sp => sp.GetRequiredService<MessageRouter>());
     }
 }
 

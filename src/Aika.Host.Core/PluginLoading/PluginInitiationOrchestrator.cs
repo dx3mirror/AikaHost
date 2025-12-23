@@ -12,46 +12,72 @@ internal class PluginInitiationOrchestrator(ILogger<PluginInitiationOrchestrator
     private readonly ILogger<PluginInitiationOrchestrator> _logger = logger;
 
     public async Task<PluginsLoadingResult> InitAllPluginsAsync(
-        PluginsLoadingResult loadedResult,
-        IServiceCollection services,
-        CancellationToken cancellationToken)
+       PluginsLoadingResult loadedResult,
+       IServiceCollection services,
+       CancellationToken cancellationToken)
     {
-        _logger.LogInformation("Start plugin initialization process..");
+        _logger.LogInformation(
+            "Starting plugin initialization. Count = {PluginCount}",
+            loadedResult.SuccessfullLoaded.Count);
 
-        var semaphore = new SemaphoreSlim(Environment.ProcessorCount);
-        var serviceCollections = new ConcurrentBag<IServiceCollection>();
-        var initTasks = loadedResult.SuccessfullLoaded.Select(async pluginInfo =>
+        var descriptors = new ConcurrentQueue<ServiceDescriptor>();
+
+        var parallelOptions = new ParallelOptions
         {
-            try
+            MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount),
+            CancellationToken = cancellationToken
+        };
+
+        await Parallel.ForEachAsync(
+            loadedResult.SuccessfullLoaded,
+            parallelOptions,
+            async (pluginInfo, ct) =>
             {
-                await semaphore.WaitAsync(cancellationToken);
-                pluginInfo.PluginState = PluginState.Initializing;
+                try
+                {
+                    pluginInfo.PluginState = PluginState.Initializing;
+                    _logger.LogInformation("Initializing plugin {PluginId}. State={State}", pluginInfo.Manifest.FullId, pluginInfo.PluginState);
 
-                var serviceCollection = new ServiceCollection();
-                await pluginInfo.PluginInstance.InitAsync(
-                    serviceCollection,
-                    _handlerRegistrator,
-                    pluginInfo.PluginAssembly,
-                    cancellationToken
-                );
+                    var localServices = new ServiceCollection();
 
-                pluginInfo.PluginState = PluginState.Initialized;
-                serviceCollections.Add(serviceCollection);
-            }
-            finally
-            {
-                semaphore.Release();
-            }
-        }).ToArray();
-        await Task.WhenAll(initTasks);
+                    await pluginInfo.PluginInstance.InitAsync(
+                        localServices,
+                        _handlerRegistrator,
+                        pluginInfo.PluginAssembly,
+                        ct).ConfigureAwait(false);
 
-        foreach (var serviceCollectin in serviceCollections)
+                    pluginInfo.PluginState = PluginState.Initialized;
+                    _logger.LogInformation("Plugin initialized: {PluginId}. State={State}", pluginInfo.Manifest.FullId, pluginInfo.PluginState);
+
+                    foreach (var descriptor in localServices)
+                    {
+                        descriptors.Enqueue(descriptor);
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    pluginInfo.PluginState = PluginState.Failed;
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    pluginInfo.PluginState = PluginState.Failed;
+
+                    _logger.LogError(
+                        ex,
+                        "Error initializing plugin {PluginName}",
+                        pluginInfo.PluginAssembly.FullName);
+                }
+            }).ConfigureAwait(false);
+
+        while (descriptors.TryDequeue(out var descriptor))
         {
-            foreach (var serviceDescriptor in serviceCollectin)
-            {
-                services.Add(serviceDescriptor);
-            }
+            services.Add(descriptor);
         }
+
+        _logger.LogInformation(
+            "Plugin initialization finished. Successfully initialized: {SuccessCount}",
+            loadedResult.SuccessfullLoaded.Count(p => p.PluginState == PluginState.Initialized));
 
         return loadedResult;
     }

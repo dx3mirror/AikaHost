@@ -11,77 +11,140 @@ internal class PluginLifetimeService(IPluginRegistry registry, IServiceProvider 
     private readonly IPluginRegistry _registry = registry;
     private readonly IServiceProvider _services = services;
     private readonly ILogger<PluginLifetimeService> _logger = logger;
-    private readonly ConcurrentDictionary<string, (LoadedPluginInfo Plugin, Task Task, CancellationTokenSource CancellationToken)> _runningPlugins = [];
+    private readonly ConcurrentDictionary<string, RunningPlugin> _runningPlugins = [];
+
+    private volatile int _started;
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        foreach (var plugin in _registry.GetAll())
+        if (Interlocked.Exchange(ref _started, 1) == 1)
+        {
+            throw new InvalidOperationException("Plugin lifetime service has already started.");
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var plugins = _registry.GetAll();
+        if (plugins.Count == 0)
+        {
+            _logger.LogInformation("No plugins to run");
+            return Task.CompletedTask;
+        }
+
+        foreach (var plugin in plugins)
         {
             var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 
-            var task = Task.Run(
-                async () =>
-                {
-                    try
-                    {
-                        plugin.PluginState = PluginState.Running;
-                        await plugin.PluginInstance.RunAsync(_services, cts.Token);
-                    }
-                    catch (TaskCanceledException)
-                    {
-                        _logger.LogInformation("Plugin {Plugin} was cancelled", plugin);
-                    }
-                    catch (Exception ex)
-                    {
-                        plugin.PluginState = PluginState.Failed;
-                        _logger.LogError(ex, "Plugin {Plugin} failed", plugin);
-                    }
-                },
-                cts.Token
-            );
+            _logger.LogInformation("Starting plugin run: {PluginId}. CurrentState={State}", plugin.Manifest.FullId, plugin.PluginState);
 
-            _runningPlugins.TryAdd(plugin.Manifest.Id, (plugin, task, cts));
+            var runTask = RunPluginAsync(plugin, cts.Token);
+            var running = new RunningPlugin(plugin, runTask, cts);
+
+            if (!_runningPlugins.TryAdd(plugin.Manifest.Id, running))
+            {
+                cts.Cancel();
+                cts.Dispose();
+
+                _logger.LogWarning(
+                    "Plugin {PluginId} is already running. Skipping duplicate start.",
+                    plugin.Manifest.Id);
+            }
         }
 
-        _logger.LogInformation("All plugins running");
+        _logger.LogInformation("Started {Count} plugin(s)", _runningPlugins.Count);
         return Task.CompletedTask;
     }
 
     public async Task StopAsync(CancellationToken cancellationToken)
     {
-        var snapshot = _runningPlugins.ToArray().Select(kvp => kvp.Value);
-        foreach (var (_, _, cts) in snapshot)
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var snapshot = _runningPlugins.ToArray().Select(kvp => kvp.Value).ToArray();
+        if (snapshot.Length == 0)
         {
-            cts.Cancel();
+            _logger.LogInformation("No running plugins to stop");
+            return;
         }
 
-        var tasks = snapshot.Select(p => p.Task).ToArray();
+        _logger.LogInformation("Stopping {Count} plugin(s)...", snapshot.Length);
+
+        foreach (var running in snapshot)
+        {
+            _logger.LogInformation("Stop requested: {PluginId}. CurrentState={State}", running.Plugin.Manifest.FullId, running.Plugin.PluginState);
+            running.Cancellation.Cancel();
+        }
+
+        var stopTasks = snapshot.Select(r => StopPluginAsync(r.Plugin, cancellationToken)).ToArray();
+
+        // Ensure StopAsyc is requested for all plugins, then wait for completion (or host cancellation).
         await Task.WhenAny(
-            Task.WhenAll(tasks),
-            Task.Delay(Timeout.Infinite, cancellationToken)
-        );
+            Task.WhenAll(stopTasks),
+            Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken)
+        ).ConfigureAwait(false);
 
-        var stopTasks = snapshot.Select(async p =>
-        {
-            var plugin = p.Plugin;
-            try
-            {
-                plugin.PluginState = PluginState.Stopping;
-                await plugin.PluginInstance.StopAsyc(_services, cancellationToken);
-                plugin.PluginState = PluginState.Stopped;
-            }
-            catch (Exception ex)
-            {
-                plugin.PluginState = PluginState.Failed;
-                _logger.LogError(ex, "Plugin {Plugin} stoping failed", plugin);
-            }
-        }).ToArray();
+        var runTasks = snapshot.Select(r => r.RunTask).ToArray();
+        await Task.WhenAny(
+            Task.WhenAll(runTasks),
+            Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken)
+        ).ConfigureAwait(false);
 
-        foreach (var (_, _, cts) in snapshot)
+        foreach (var running in snapshot)
         {
-            cts.Dispose();
+            _runningPlugins.TryRemove(running.Plugin.Manifest.Id, out _);
+            running.Cancellation.Dispose();
         }
 
-        await Task.WhenAll(stopTasks);
+        _logger.LogInformation("Plugins stop requested. Remaining running: {Count}", _runningPlugins.Count);
     }
+
+    private async Task RunPluginAsync(LoadedPluginInfo plugin, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(plugin);
+
+        try
+        {
+            plugin.PluginState = PluginState.Running;
+            _logger.LogInformation("Plugin RunAsync started: {PluginId}. State={State}", plugin.Manifest.FullId, plugin.PluginState);
+            await plugin.PluginInstance.RunAsync(_services, cancellationToken).ConfigureAwait(false);
+
+            // If RunAsync returns normally, the plugin ended its work without exception.
+            // Keep state as Running for now; StopAsync will move it to Stopped.
+            _logger.LogInformation("Plugin RunAsync finished: {PluginId}. State={State}", plugin.Manifest.FullId, plugin.PluginState);
+        }
+        catch (OperationCanceledException)
+        {
+            _logger.LogInformation("Plugin {PluginId} run cancelled", plugin.Manifest.FullId);
+        }
+        catch (Exception ex)
+        {
+            plugin.PluginState = PluginState.Failed;
+            _logger.LogError(ex, "Plugin {PluginId} failed during RunAsync", plugin.Manifest.FullId);
+        }
+    }
+
+    private async Task StopPluginAsync(LoadedPluginInfo plugin, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(plugin);
+
+        try
+        {
+            plugin.PluginState = PluginState.Stopping;
+            _logger.LogInformation("Plugin StopAsyc started: {PluginId}. State={State}", plugin.Manifest.FullId, plugin.PluginState);
+            await plugin.PluginInstance.StopAsyc(_services, cancellationToken).ConfigureAwait(false);
+            plugin.PluginState = PluginState.Stopped;
+            _logger.LogInformation("Plugin stopped: {PluginId}. State={State}", plugin.Manifest.FullId, plugin.PluginState);
+        }
+        catch (OperationCanceledException)
+        {
+            plugin.PluginState = PluginState.Failed;
+            throw;
+        }
+        catch (Exception ex)
+        {
+            plugin.PluginState = PluginState.Failed;
+            _logger.LogError(ex, "Plugin {PluginId} stopping failed", plugin.Manifest.FullId);
+        }
+    }
+
+    private readonly record struct RunningPlugin(LoadedPluginInfo Plugin, Task RunTask, CancellationTokenSource Cancellation);
 }

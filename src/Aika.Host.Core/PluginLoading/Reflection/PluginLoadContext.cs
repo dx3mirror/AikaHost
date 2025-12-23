@@ -1,229 +1,147 @@
-﻿using System.Collections.Concurrent;
+﻿using System;
+using System.IO;
+using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
-using System.Diagnostics;
 
 namespace Aika.Host.Core.PluginLoading.Reflection;
 
-public class SharedContractsLoadContext : AssemblyLoadContext
-{
-    private static SharedContractsLoadContext? _instance;
-    private readonly ConcurrentDictionary<string, Assembly> _loadedContracts = new();
-    private string? _pluginsRootPath;
-
-    public static SharedContractsLoadContext Instance => _instance ??= new SharedContractsLoadContext();
-
-    private SharedContractsLoadContext() : base("SharedContracts", isCollectible: false) 
-    {
-        Resolving += OnResolving;
-    }
-
-    private Assembly? OnResolving(AssemblyLoadContext context, AssemblyName assemblyName)
-    {
-        var name = assemblyName.Name ?? string.Empty;
-        Debug.WriteLine($"[SharedContractsLoadContext.OnResolving] Request: {name}");
-        
-        if (name == "Aika"
-            || name.StartsWith("System.", StringComparison.OrdinalIgnoreCase)
-            || name.StartsWith("Microsoft.", StringComparison.OrdinalIgnoreCase))
-        {
-            Debug.WriteLine($"[SharedContractsLoadContext.OnResolving] '{name}' is friendly assembly -> delegating to Default context");
-            return null;
-        }
-        
-        if (_pluginsRootPath != null && Directory.Exists(_pluginsRootPath))
-        {
-            var files = Directory.GetFiles(_pluginsRootPath, $"{name}.dll", SearchOption.AllDirectories);
-            if (files.Length > 0)
-            {
-                var absolutePath = Path.GetFullPath(files[0]);
-                var assembly = LoadFromAssemblyPath(absolutePath);
-                var loadedContext = GetLoadContext(assembly);
-                Debug.WriteLine($"[SharedContractsLoadContext.OnResolving]  Loaded '{name}' from {absolutePath}");
-                Debug.WriteLine($"[SharedContractsLoadContext.OnResolving]    Context: {loadedContext?.Name ?? "null"}, Location: {assembly.Location}");
-                return assembly;
-            }
-        }
-
-        Debug.WriteLine($"[SharedContractsLoadContext.OnResolving] '{name}' not found -> delegating to Default context");
-        return null;
-    }
-
-    public void SetPluginsRootPath(string path)
-    {
-        var absolutePath = Path.GetFullPath(path);
-        _pluginsRootPath = absolutePath;
-        Debug.WriteLine($"[SharedContractsLoadContext] Root path set to: {absolutePath}");
-    }
-
-    public Assembly LoadContractIfNeeded(string assemblyName, string searchPath)
-    {
-        return _loadedContracts.GetOrAdd(assemblyName, name =>
-        {
-            Debug.WriteLine($"[SharedContractsLoadContext.LoadContract] Loading '{name}' from {searchPath}...");
-
-            var contractFiles = Directory.GetFiles(searchPath, $"{name}.dll", SearchOption.AllDirectories);
-            if (contractFiles.Length > 0)
-            {
-                var absolutePath = Path.GetFullPath(contractFiles[0]);
-                Debug.WriteLine($"[SharedContractsLoadContext.LoadContract] Found in local dir: {absolutePath}");
-                var assembly = LoadFromAssemblyPath(absolutePath);
-                var loadedContext = GetLoadContext(assembly);
-                Debug.WriteLine($"[SharedContractsLoadContext.LoadContract]  Loaded '{name}'");
-                Debug.WriteLine($"[SharedContractsLoadContext.LoadContract]    Context: {loadedContext?.Name ?? "null"}");
-                Debug.WriteLine($"[SharedContractsLoadContext.LoadContract]    Location: {assembly.Location}");
-                Debug.WriteLine($"[SharedContractsLoadContext.LoadContract]    FullName: {assembly.FullName}");
-                return assembly;
-            }
-
-            if (_pluginsRootPath != null && Directory.Exists(_pluginsRootPath))
-            {
-                contractFiles = Directory.GetFiles(_pluginsRootPath, $"{name}.dll", SearchOption.AllDirectories);
-                if (contractFiles.Length > 0)
-                {
-                    var absolutePath = Path.GetFullPath(contractFiles[0]);
-                    Debug.WriteLine($"[SharedContractsLoadContext.LoadContract] Found in root: {absolutePath}");
-                    var assembly = LoadFromAssemblyPath(absolutePath);
-                    var loadedContext = GetLoadContext(assembly);
-                    Debug.WriteLine($"[SharedContractsLoadContext.LoadContract]  Loaded '{name}' (via root search)");
-                    Debug.WriteLine($"[SharedContractsLoadContext.LoadContract]    Context: {loadedContext?.Name ?? "null"}");
-                    Debug.WriteLine($"[SharedContractsLoadContext.LoadContract]    Location: {assembly.Location}");
-                    Debug.WriteLine($"[SharedContractsLoadContext.LoadContract]    FullName: {assembly.FullName}");
-                    return assembly;
-                }
-            }
-
-            Debug.WriteLine($"[SharedContractsLoadContext.LoadContract] ❌ '{name}' not found!");
-            throw new FileNotFoundException($"Contract assembly {name} not found in {searchPath}" + 
-                (_pluginsRootPath != null ? $" or in plugins root {_pluginsRootPath}" : ""));
-        });
-    }
-}
-
-
-public class PluginLoadContext :
-    AssemblyLoadContext
+/// <summary>
+/// Isolated <see cref="AssemblyLoadContext"/> for a single plugin and its private dependencies.
+/// Contract assemblies are delegated to <see cref="SharedContractsLoadContext"/> to keep type identity consistent.
+/// </summary>
+public sealed class PluginLoadContext : AssemblyLoadContext
 {
     private readonly AssemblyDependencyResolver _resolver;
     private readonly string _pluginDirectory;
 
-    public PluginLoadContext(string pluginPath) : 
-        base(name: Path.GetFileNameWithoutExtension(pluginPath), isCollectible: true)
+    public PluginLoadContext(string pluginPath)
+        : base(name: GetContextName(pluginPath), isCollectible: true)
     {
-        _resolver = new(pluginPath);
-        _pluginDirectory = Path.GetDirectoryName(pluginPath)!;
+        ArgumentException.ThrowIfNullOrEmpty(pluginPath);
+
+        var fullPluginPath = Path.GetFullPath(pluginPath);
+
+        _resolver = new(fullPluginPath);
+        _pluginDirectory = Path.GetDirectoryName(fullPluginPath)
+            ?? throw new ArgumentException($"Plugin path '{pluginPath}' does not contain a directory.", nameof(pluginPath));
 
         Resolving += OnResolving;
     }
 
     private Assembly? OnResolving(AssemblyLoadContext context, AssemblyName assemblyName)
     {
-        var name = assemblyName.Name ?? string.Empty;
-        Debug.WriteLine($"[{Name}.OnResolving] Request: {name}");
-
-        if (name.Contains(".Contracts"))
+        var name = assemblyName.Name;
+        if (string.IsNullOrWhiteSpace(name))
         {
-            Debug.WriteLine($"[{Name}.OnResolving] '{name}' is Contracts -> delegating to Load()");
             return null;
         }
 
-        if (IsFriendlyAssembly(assemblyName))
+        // Contracts are handled by Load() to ensure they go through SharedContractsLoadContext.
+        if (AssemblyNameClassifier.IsContractsAssembly(name))
         {
-            Debug.WriteLine($"[{Name}.OnResolving] '{name}' is friendly assembly -> delegating to Default context");
+            return null;
+        }
+
+        if (AssemblyNameClassifier.IsFrameworkOrHostAssembly(name))
+        {
             return null;
         }
 
         var localPath = Path.Combine(_pluginDirectory, $"{name}.dll");
-        if (File.Exists(localPath))
+        if (!File.Exists(localPath))
         {
-            var absolutePath = Path.GetFullPath(localPath);
-            var assembly = LoadFromAssemblyPath(absolutePath);
-            var loadedContext = GetLoadContext(assembly);
-            Debug.WriteLine($"[{Name}.OnResolving]  Loaded '{name}' from local: {absolutePath}");
-            Debug.WriteLine($"[{Name}.OnResolving]    Context: {loadedContext?.Name ?? "null"}");
-            return assembly;
+            return null;
         }
 
-        Debug.WriteLine($"[{Name}.OnResolving] '{name}' not found locally");
-        return null;
+        return LoadFromAssemblyPath(Path.GetFullPath(localPath));
     }
 
     protected override Assembly? Load(AssemblyName assemblyName)
     {
-        var name = assemblyName.Name ?? string.Empty;
-        Debug.WriteLine($"[{Name}.Load] Request: {name}, Version: {assemblyName.Version}");
-
-        if (name == "Aika" 
-            || name.StartsWith("System.", StringComparison.OrdinalIgnoreCase)
-            || name.StartsWith("Microsoft.", StringComparison.OrdinalIgnoreCase))
+        var name = assemblyName.Name;
+        if (string.IsNullOrWhiteSpace(name))
         {
-            Debug.WriteLine($"[{Name}.Load] '{name}' is friendly -> delegating to Default context");
             return null;
         }
 
-        if (name.Contains(".Contracts"))
+        if (AssemblyNameClassifier.IsFrameworkOrHostAssembly(name))
         {
-            try
-            {
-                Debug.WriteLine($"[{Name}.Load] '{name}' is Contracts -> loading via SharedContractsLoadContext");
-                var contractAssembly = SharedContractsLoadContext.Instance.LoadContractIfNeeded(name, _pluginDirectory);
-                var loadedContext = GetLoadContext(contractAssembly);
-                Debug.WriteLine($"[{Name}.Load]  Got contract '{name}' from SharedContractsLoadContext");
-                Debug.WriteLine($"[{Name}.Load]    Context: {loadedContext?.Name ?? "null"}");
-                Debug.WriteLine($"[{Name}.Load]    Location: {contractAssembly.Location}");
-                return contractAssembly;
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"[{Name}.Load] ❌ Failed to load contract '{name}': {ex.Message}");
-                throw;
-            }
+            return null;
+        }
+
+        if (AssemblyNameClassifier.IsContractsAssembly(name))
+        {
+            return SharedContractsLoadContext.Instance.LoadContractIfNeeded(name, _pluginDirectory);
         }
 
         var sharedAssembly = SharedContractsLoadContext.Instance.Assemblies
-            .FirstOrDefault(a => a.GetName().Name == name);
+            .FirstOrDefault(a => string.Equals(a.GetName().Name, name, StringComparison.OrdinalIgnoreCase));
         
         if (sharedAssembly != null)
         {
-            var sharedContext = GetLoadContext(sharedAssembly);
-            Debug.WriteLine($"[{Name}.Load] '{name}' already loaded in SharedContractsLoadContext -> reusing");
-            Debug.WriteLine($"[{Name}.Load]    Context: {sharedContext?.Name ?? "null"}");
-            Debug.WriteLine($"[{Name}.Load]    Location: {sharedAssembly.Location}");
             return sharedAssembly;
         }
 
         var assemblyPath = _resolver.ResolveAssemblyToPath(assemblyName);
         if (assemblyPath != null)
         {
-            Debug.WriteLine($"[{Name}.Load] Resolved via AssemblyDependencyResolver: {assemblyPath}");
-            var assembly = LoadFromAssemblyPath(assemblyPath);
-            var loadedContext = GetLoadContext(assembly);
-            Debug.WriteLine($"[{Name}.Load]  Loaded '{name}'");
-            Debug.WriteLine($"[{Name}.Load]    Context: {loadedContext?.Name ?? "null"}");
-            return assembly;
+            return LoadFromAssemblyPath(assemblyPath);
         }
 
         var localPath = Path.Combine(_pluginDirectory, $"{name}.dll");
         if (File.Exists(localPath))
         {
-            var absolutePath = Path.GetFullPath(localPath);
-            Debug.WriteLine($"[{Name}.Load] Found locally: {absolutePath}");
-            var assembly = LoadFromAssemblyPath(absolutePath);
-            var loadedContext = GetLoadContext(assembly);
-            Debug.WriteLine($"[{Name}.Load] Loaded '{name}'");
-            Debug.WriteLine($"[{Name}.Load]    Context: {loadedContext?.Name ?? "null"}");
-            return assembly;
+            return LoadFromAssemblyPath(Path.GetFullPath(localPath));
         }
 
-        Debug.WriteLine($"[{Name}.Load] '{name}' not found -> returning null");
         return null;
     }
 
-    private static bool IsFriendlyAssembly(AssemblyName assemblyName)
+    protected override nint LoadUnmanagedDll(string unmanagedDllName)
     {
-        var name = assemblyName.Name ?? string.Empty;
-        return name == "Aika"
-            || name.StartsWith("System.", StringComparison.OrdinalIgnoreCase)
-            || name.StartsWith("Microsoft.", StringComparison.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(unmanagedDllName))
+        {
+            return nint.Zero;
+        }
+
+        var path = _resolver.ResolveUnmanagedDllToPath(unmanagedDllName);
+        if (path is null)
+        {
+            return nint.Zero;
+        }
+
+        return LoadUnmanagedDllFromPath(path);
     }
+
+    private static string GetContextName(string pluginPath)
+    {
+        if (string.IsNullOrWhiteSpace(pluginPath))
+        {
+            return "Plugin";
+        }
+
+        try
+        {
+            return Path.GetFileNameWithoutExtension(pluginPath);
+        }
+        catch
+        {
+            return "Plugin";
+        }
+    }
+}
+
+internal static class AssemblyNameClassifier
+{
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool IsContractsAssembly(string simpleName)
+        => simpleName.Contains(".Contracts", StringComparison.OrdinalIgnoreCase);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool IsFrameworkOrHostAssembly(string simpleName)
+        => simpleName.Equals("Aika", StringComparison.OrdinalIgnoreCase)
+           || simpleName.StartsWith("System.", StringComparison.OrdinalIgnoreCase)
+           || simpleName.StartsWith("Microsoft.", StringComparison.OrdinalIgnoreCase);
 }

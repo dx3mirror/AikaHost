@@ -14,15 +14,19 @@ internal class InProcessPluginInstanceFactory(ILogger<InProcessPluginInstanceFac
         var pluginType = pluginInfo.PluginClrType;
         try
         {
+            // Plugins may rely on DI in constructors (common pattern). We use ActivatorUtilities so both
+            // parameterless and DI constructors work.
             var createdInstance = ActivatorUtilities.CreateInstance(bootstrapServices, pluginType);
             if (createdInstance is IPlugin instance)
+            {
                 return Task.FromResult(instance);
+            }
 
             throw new InvalidOperationException($"Failed to cast created instance to IPlugin for type {pluginType.FullName}");
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to create instance of {PluginType}. Ensure all constructor parameters can be resolved from DI container", pluginType.FullName);
+            _logger.LogError(ex, "Failed to create instance of {PluginType}. Ensure all constructor parameters can be resolved from DI container.", pluginType.FullName);
             throw;
         }
     }
