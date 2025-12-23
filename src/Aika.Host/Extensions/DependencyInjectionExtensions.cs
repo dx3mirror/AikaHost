@@ -1,11 +1,25 @@
-﻿using Aika.Host.Core.Exceptions;
+﻿using Aika.Host.BusMiddlewares;
+using Aika.Host.Core.Exceptions;
 using Aika.Host.Core.Extensions;
+using Aika.Host.Helpers;
 using Serilog;
 
 namespace Aika.Host.Extensions;
 
 public static class DependencyInjectionExtensions
 {
+    public static IServiceCollection AddBusPipline(this IServiceCollection services)
+    {
+        return services.AddAikaBusPipline(pipline =>
+        {
+            if (EnvHelper.IsDevelopment())
+            {
+                pipline.AddPipe<MetricsMiddleware>()
+                    .AddPipe<MessageDebugMiddleware>();
+            }
+        });
+    }
+
     public static IServiceCollection AddLogging(this IServiceCollection services, IConfiguration configuration)
     {
         Log.Logger = new LoggerConfiguration()
@@ -48,20 +62,12 @@ public static class DependencyInjectionExtensions
     {
         Log.Information("exiting...");
 
-        if (IsDevelopment())
+        if (EnvHelper.IsDevelopment())
         {
             Log.Information("Press any key to close app...");
             Console.ReadKey();
         }
 
         Environment.Exit(-1);
-    }
-
-    public static bool IsDevelopment()
-    {
-        var environment = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT")
-                          ?? Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT");
-
-        return string.Equals(environment, "Development", StringComparison.OrdinalIgnoreCase);
     }
 }

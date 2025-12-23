@@ -16,9 +16,20 @@ namespace Aika.Host.Core.Extensions;
 
 public static class DependencyInjectionExtensions
 {
+    public static IServiceCollection AddAikaBusPipline(this IServiceCollection services, Action<IBusPiplineBuilder> pipline)
+    {
+        ArgumentNullException.ThrowIfNull(pipline, nameof(pipline));
+
+        var builder = new BusPiplineBuilder(services);
+        pipline(builder);
+
+        services.AddSingleton(builder.Build());
+        return services;
+    }
+
     public async static Task<IServiceCollection> AddAikaPluginsAsync(this IServiceCollection services, IConfiguration configuration, CancellationToken cancellationToken)
     {
-        var hostOptins = services.AddHostOptions(configuration);
+        services.AddHostOptions(configuration);
 
         services.AddPluginLoadingCore();
         services.AddPluginLoadingStrategies();

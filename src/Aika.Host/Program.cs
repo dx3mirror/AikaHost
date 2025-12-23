@@ -4,9 +4,8 @@ var builder = WebApplication.CreateBuilder(args);
 var services = builder.Services;
 var configuration = builder.Configuration;
 
-configuration.AddJsonFile("aika-config.json");
-
 services.AddLogging(configuration);
+services.AddBusPipline();
 await services.LoadPluginsAsync(configuration);
 
 var app = builder.Build();

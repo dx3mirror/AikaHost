@@ -4,9 +4,7 @@ using Aika.Host.Core.Models.Messaging;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using System.Collections.Concurrent;
-using System.Linq.Expressions;
 using System.Reflection;
-using System.Runtime.InteropServices.Marshalling;
 
 namespace Aika.Host.Core.Messaging;
 
@@ -85,12 +83,10 @@ internal class MessageRouter(IServiceProvider serviceProvider, ILogger<MessageRo
     /// <inheritdoc/>
     public Task RouteAsync(MessageEnvelope envelope, CancellationToken cancellationToken)
     {
-        var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, envelope.CancellationToken);
-
         return envelope.Kind switch
         {
-            MessageKind.Event => HandleEventAsync(envelope, cts.Token),
-            MessageKind.Command => HandleCommandAsync(envelope, cts.Token),
+            MessageKind.Event => HandleEventAsync(envelope, cancellationToken),
+            MessageKind.Command => HandleCommandAsync(envelope, cancellationToken),
             _ => throw new NotImplementedException()
         };
     }

@@ -2,7 +2,7 @@
 
 namespace Aika.Host.Core.Models.Messaging;
 
-internal class MessageEnvelope
+public class MessageEnvelope
 {
     public MessageKind Kind { get; private set; }
     public object Payload { get; private set; } = null!;
