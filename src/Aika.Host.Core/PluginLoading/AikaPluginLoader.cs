@@ -1,6 +1,7 @@
 ﻿using Aika.Host.Core.Abstractions.PluginLoading;
 using Aika.Host.Core.Exceptions;
 using Aika.Host.Core.Models;
+using Aika.Host.Core.PluginLoading.Reflection;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using System.Diagnostics;
@@ -22,6 +23,9 @@ public class AikaPluginLoader(IServiceProvider bootstrapServices, IServiceCollec
     public async Task LoadAikaPluginsAsync(CancellationToken cancellationToken)
     {
         _logger.LogInformation("Starting plugin loading from folder: {PluginFolder}", _options.PluginFolder);
+        
+        SharedContractsLoadContext.Instance.SetPluginsRootPath(_options.PluginFolder);
+        
         var sw = Stopwatch.StartNew();
 
         var manifests = await _manifestDiscovery.LoadPluginManifestsAsync(_options.PluginFolder, cancellationToken);

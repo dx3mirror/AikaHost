@@ -1,0 +1,36 @@
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.5.2.0
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Aika.Host", "Aika.Host\Aika.Host.csproj", "{211C3C21-F4AC-E71D-BE37-E910E73E5D89}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Aika.Host.Core", "Aika.Host.Core\Aika.Host.Core.csproj", "{7287114E-876F-C156-1B0F-B409D430BCB1}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Aika.Host.Test", "Aika.Host.Test\Aika.Host.Test.csproj", "{03888C40-91D0-37E1-F94D-947480F78018}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{211C3C21-F4AC-E71D-BE37-E910E73E5D89}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{211C3C21-F4AC-E71D-BE37-E910E73E5D89}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{211C3C21-F4AC-E71D-BE37-E910E73E5D89}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{211C3C21-F4AC-E71D-BE37-E910E73E5D89}.Release|Any CPU.Build.0 = Release|Any CPU
+		{7287114E-876F-C156-1B0F-B409D430BCB1}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{7287114E-876F-C156-1B0F-B409D430BCB1}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{7287114E-876F-C156-1B0F-B409D430BCB1}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{7287114E-876F-C156-1B0F-B409D430BCB1}.Release|Any CPU.Build.0 = Release|Any CPU
+		{03888C40-91D0-37E1-F94D-947480F78018}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{03888C40-91D0-37E1-F94D-947480F78018}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{03888C40-91D0-37E1-F94D-947480F78018}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{03888C40-91D0-37E1-F94D-947480F78018}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ExtensibilityGlobals) = postSolution
+		SolutionGuid = {D527A0E8-D629-444D-AF3A-776DAB98EFBE}
+	EndGlobalSection
+EndGlobal

@@ -123,9 +123,9 @@ internal class MessageRouter(IServiceProvider serviceProvider, ILogger<MessageRo
             {
                 await handler(envelope.Payload, cancellationToken);
             }
-            catch (Exception)
+            catch (Exception ex)
             {
-                
+                _logger.LogError(ex, "Failed to invoke handler: {Msg}", ex.Message);
             }
         }).ToArray();
 

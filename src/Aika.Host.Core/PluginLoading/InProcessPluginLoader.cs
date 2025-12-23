@@ -22,7 +22,14 @@ internal class InProcessPluginLoader(ILogger<InProcessPluginLoader> logger) : IP
         _logger.LogInformation("Loading plugin '{path}'", path);
         
         var loadContext = new PluginLoadContext(path);
+        System.Diagnostics.Debug.WriteLine($"[InProcessPluginLoader] Created PluginLoadContext: {loadContext.Name}");
+        
         var assembly = loadContext.LoadFromAssemblyPath(path);
+        var assemblyContext = System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(assembly);
+        System.Diagnostics.Debug.WriteLine($"[InProcessPluginLoader] Loaded assembly: {assembly.FullName}");
+        System.Diagnostics.Debug.WriteLine($"[InProcessPluginLoader]    Context: {assemblyContext?.Name ?? "null"}");
+        System.Diagnostics.Debug.WriteLine($"[InProcessPluginLoader]    Location: {assembly.Location}");
+        System.Diagnostics.Debug.WriteLine($"[InProcessPluginLoader] Finding plugin type in assembly...");
 
         var pluginType = FindPluginTypeIn(assembly);
         var result = LoadedPluginInfo.LoadAsInProcess(manifest, loadContext, assembly, pluginType);
@@ -101,13 +108,36 @@ internal class InProcessPluginLoader(ILogger<InProcessPluginLoader> logger) : IP
 
     private static Type FindPluginTypeIn(Assembly assembly)
     {
-        var pluginType = assembly
-            .GetTypes()
-            .SingleOrDefault(t => typeof(IPlugin).IsAssignableFrom(t)
-                && !t.IsInterface
-                && !t.IsAbstract
-            ) ?? throw new InvalidOperationException("Assembly must contain type implementing IPlugin");
-
-        return pluginType;
+        System.Diagnostics.Debug.WriteLine($"[InProcessPluginLoader.FindPluginType] Scanning types in {assembly.GetName().Name}...");
+        
+        var ipluginType = typeof(IPlugin);
+        var ipluginAssembly = ipluginType.Assembly;
+        var ipluginContext = System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(ipluginAssembly);
+        
+        System.Diagnostics.Debug.WriteLine($"[InProcessPluginLoader.FindPluginType] IPlugin type:");
+        System.Diagnostics.Debug.WriteLine($"[InProcessPluginLoader.FindPluginType]    Assembly: {ipluginAssembly.FullName}");
+        System.Diagnostics.Debug.WriteLine($"[InProcessPluginLoader.FindPluginType]    Context: {ipluginContext?.Name ?? "null"}");
+        System.Diagnostics.Debug.WriteLine($"[InProcessPluginLoader.FindPluginType]    Location: {ipluginAssembly.Location}");
+        
+        var types = assembly.GetTypes();
+        System.Diagnostics.Debug.WriteLine($"[InProcessPluginLoader.FindPluginType] Found {types.Length} types in assembly");
+        
+        foreach (var type in types)
+        {
+            System.Diagnostics.Debug.WriteLine($"[InProcessPluginLoader.FindPluginType] Checking type: {type.FullName}");
+            var isAssignable = ipluginType.IsAssignableFrom(type);
+            System.Diagnostics.Debug.WriteLine($"[InProcessPluginLoader.FindPluginType]    IsAssignableFrom(IPlugin): {isAssignable}");
+            System.Diagnostics.Debug.WriteLine($"[InProcessPluginLoader.FindPluginType]    IsInterface: {type.IsInterface}");
+            System.Diagnostics.Debug.WriteLine($"[InProcessPluginLoader.FindPluginType]    IsAbstract: {type.IsAbstract}");
+            
+            if (isAssignable && !type.IsInterface && !type.IsAbstract)
+            {
+                System.Diagnostics.Debug.WriteLine($"[InProcessPluginLoader.FindPluginType] ✅ Found plugin type: {type.FullName}");
+                return type;
+            }
+        }
+        
+        System.Diagnostics.Debug.WriteLine($"[InProcessPluginLoader.FindPluginType] ❌ No plugin type found!");
+        throw new InvalidOperationException("Assembly must contain type implementing IPlugin");
     }
 }
